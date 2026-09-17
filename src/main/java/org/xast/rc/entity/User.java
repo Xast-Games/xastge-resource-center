@@ -9,7 +9,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table (name = "assets")
+@Table (name = "users")
 @Getter 
 @NoArgsConstructor 
 public class User {
