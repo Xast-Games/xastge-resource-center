@@ -10,7 +10,8 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/asset")
 public class AssetController {
+
     private final AssetService assetService;
 
-    // public 
+    
 }

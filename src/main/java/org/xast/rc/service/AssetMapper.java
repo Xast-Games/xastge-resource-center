@@ -10,7 +10,7 @@ public class AssetMapper {
         return new AssetResponse(
             asset.getId(),
             asset.getOwner().getId(),
-            asset.getOwner().getName(),
+            asset.getOwner().getUsername(),
             asset.getAssetType(),
             asset.getTitle(),
             asset.getDescription(),

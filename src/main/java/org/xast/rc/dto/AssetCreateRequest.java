@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 public record AssetCreateRequest(
     @NotNull
     AssetType assetType,
+    
     @NotBlank
     String description,
     List<String> tags

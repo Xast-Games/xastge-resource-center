@@ -3,10 +3,10 @@ WORKDIR /app
 
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle ./gradle
-RUN ./gradlew --version
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --version
 
 COPY src ./src
-RUN ./gradlew bootJar --no-daemon
+RUN --mount=type=cache,target=/root/.gradle ./gradlew bootJar --no-daemon
 
 FROM eclipse-temurin:25-jre AS runtime
 WORKDIR /app

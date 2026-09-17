@@ -9,17 +9,22 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "assets")
 @Getter 
+@Setter
 @NoArgsConstructor
 public class Asset {
+
     @Id
     @GeneratedValue 
     @UuidGenerator 
+    @Setter(value = AccessLevel.NONE)
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
