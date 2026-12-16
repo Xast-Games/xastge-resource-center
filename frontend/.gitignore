@@ -1,0 +1,9 @@
+# Elm
+elm-stuff/
+
+# Build output
+elm.js
+dist/
+
+# Node (if tooling is added later)
+node_modules/

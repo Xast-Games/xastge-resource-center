@@ -32,6 +32,12 @@ body {
   margin: 0;
 }
 
+.account-float {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
 .btn {
   background-color: var(--btn-bg);
   color: var(--text-color);
@@ -41,10 +47,18 @@ body {
   padding-top: 6px;
   padding-bottom: 6px;
   border: 1px solid var(--btn-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   outline: 0 solid var(--btn-outline-active);
   border-radius: var(--radius-sm);
   transition: all .03s;
   cursor: pointer;
+}
+
+.btn-box {
+  padding-top: 14px;
+  padding-bottom: 14px;
 }
 
 .btn-dark {
@@ -120,6 +134,8 @@ body {
 
 .search-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
   gap: 8px;
 }
 

@@ -1,0 +1,9 @@
+# Rust build output
+/target/
+Cargo.lock
+
+# rustfmt backups
+**/*.rs.bk
+
+# Local env / secrets
+.env
