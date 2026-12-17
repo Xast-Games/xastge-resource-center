@@ -6,12 +6,16 @@ GET {{base}}/
 ### List assets
 GET {{base}}/assets
 
+### List assets filtered
+GET {{base}}/assets?tag=a&limit=2
+
 ### Create asset
 POST {{base}}/assets
 Content-Type: application/json
 
 {
-  "name": "Crate"
+  "name": "Crate",
+  "tags": ["a", "b", "c"]
 }
 
 ### Get asset by id
@@ -29,4 +33,15 @@ Content-Type: application/json
 
 {
   "title": "Crate"
+}
+
+### Remove asset 1
+DELETE {{base}}/assets/1
+
+### Patch asset 2
+PATCH {{base}}/assets/2
+Content-Type: application/json
+
+{
+  "name": "BOMJI"
 }
