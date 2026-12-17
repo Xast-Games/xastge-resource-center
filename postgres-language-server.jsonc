@@ -1,0 +1,22 @@
+{
+  "$schema": "https://pg-language-server.com/latest/schema.json",
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true
+    }
+  },
+  "typecheck": {
+    "enabled": true
+  },
+  // Local development database (same as backend/.env)
+  "db": {
+    "host": "localhost",
+    "port": 5432,
+    "username": "rc",
+    "password": "rc",
+    "database": "rc",
+    "connTimeoutSecs": 10,
+    "allowStatementExecutionsAgainst": ["localhost/*"]
+  }
+}

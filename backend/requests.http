@@ -45,3 +45,18 @@ Content-Type: application/json
 {
   "name": "BOMJI"
 }
+
+### Empty name -> 422 (assets_name_check)
+POST {{base}}/assets
+Content-Type: application/json
+
+{ "name": "", "tags": [] }
+
+### Delete missing -> 404
+DELETE {{base}}/assets/999
+
+### Patch missing -> 404
+PATCH {{base}}/assets/999
+Content-Type: application/json
+
+{ "name": "x" }

@@ -1,126 +1,47 @@
-use std::{collections::BTreeMap, sync::{Arc, RwLock}};
 
 use axum::{
     Json, Router,
-    extract::{
-        FromRequest, FromRequestParts, Path, Query, Request, State,
-        rejection::{JsonRejection, PathRejection, QueryRejection},
-    },
-    http::{StatusCode, request::Parts},
-    response::{IntoResponse, Response},
+    extract::State,
+    http::StatusCode,
     routing::get,
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use sqlx::{
+    FromRow, Pool, Postgres, Row, 
+    migrate::Migrator, 
+    postgres::{PgPoolOptions, PgRow}
+};
+use tracing_subscriber::{
+    filter::Targets, 
+    layer::SubscriberExt,
+    util::SubscriberInitExt,
+};
 
-pub enum AppError {
-    NotFound(String),
-    Validation(String),
-    Rejection(StatusCode, String),
-    Internal(String),
-}
+use crate::{app::{AppJson, AppPath, AppQuery}, error::{AppError, AppResult}};
 
-impl From<JsonRejection> for AppError {
-    fn from(r: JsonRejection) -> Self {
-        AppError::Rejection(r.status(), r.body_text())
-    }
-}
-
-impl From<PathRejection> for AppError {
-    fn from(r: PathRejection) -> Self {
-        AppError::Rejection(r.status(), r.body_text())
-    }
-}
-
-impl From<QueryRejection> for AppError {
-    fn from(r: QueryRejection) -> Self {
-        AppError::Rejection(r.status(), r.body_text())
-    }
-}
-
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
-        let (status, code, message) = match self {
-            AppError::NotFound(msg) => (StatusCode::NOT_FOUND, "not_found", msg),
-            AppError::Validation(msg) => (StatusCode::UNPROCESSABLE_ENTITY, "validation", msg),
-            AppError::Rejection(status, msg) => (status, "bad_request", msg),
-            AppError::Internal(msg) => {
-                eprintln!("internal error occurred: {msg}");
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal server error".into())
-            }
-        };
-        (status, Json(json!({ "error": code, "message": message }))).into_response()
-    }
-}
-
-pub type AppResult<T> = Result<T, AppError>;
-
-pub struct AppJson<T>(pub T);
-
-impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for AppJson<T> {
-    type Rejection = AppError;
-
-    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let Json(value) = Json::<T>::from_request(req, state).await?;
-        Ok(AppJson(value))
-    }
-}
-
-pub struct AppPath<T>(pub T);
-
-impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for AppPath<T> {
-    type Rejection = AppError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let Path(value) = Path::<T>::from_request_parts(parts, state).await?;
-        Ok(AppPath(value))
-    }
-}
-
-pub struct AppQuery<T>(pub T);
-
-impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for AppQuery<T> {
-    type Rejection = AppError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let Query(value) = Query::<T>::from_request_parts(parts, state).await?;
-        Ok(AppQuery(value))
-    }
-}
-
-#[derive(Default)]
-struct Store {
-    assets: BTreeMap<u32, Asset>,
-    next_id: u32,
-}
+mod app;
+mod error;
 
 #[derive(Deserialize)]
 struct Filter {
     tag: Option<String>,
-    limit: Option<usize>,
-}
-
-type SharedStore = Arc<RwLock<Store>>;
-
-struct Asset {
-    name: String,
-    tags: Vec<String>,
+    limit: Option<i64>,
 }
 
 #[derive(Serialize)]
-struct GetAssetDto {
-    id: u32,
+struct Asset {
+    id: i64,
     name: String,
     tags: Vec<String>,
 }
 
-impl GetAssetDto {
-    pub fn from_asset(asset: &Asset, id: u32) -> GetAssetDto {
-        GetAssetDto {
-            id,
-            name: asset.name.clone(),
-            tags: asset.tags.clone(),
-        }
+impl<'r> FromRow<'r, PgRow> for Asset {
+    fn from_row(row: &'r PgRow) -> sqlx::Result<Self> {
+        Ok(Asset {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            tags: row.try_get("tags")?,
+        })
     }
 }
 
@@ -128,15 +49,6 @@ impl GetAssetDto {
 struct CreateAssetDto {
     name: String,
     tags: Vec<String>,
-}
-
-impl From<CreateAssetDto> for Asset {
-    fn from(dto: CreateAssetDto) -> Self {
-        Asset {
-            name: dto.name,
-            tags: dto.tags,
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -147,93 +59,139 @@ struct PatchAssetDto {
 
 #[tokio::main]
 async fn main() {
-    let store = SharedStore::default();
+    dotenvy::dotenv().ok();
+
+    let filter: Targets = std::env::var("RUST_LOG")
+        .unwrap_or_else(|_| "info".into())
+        .parse()
+        .expect("invalid RUST_LOG");
+
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer())
+        .with(filter)
+        .init();
+
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL is not set");
+    let db = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&url)
+        .await
+        .unwrap_or_else(|e| panic!("Failed to connect to postgres: {e}"));
+
+    Migrator::new(std::path::Path::new("./migrations"))
+        .await
+        .unwrap_or_else(|e| panic!("Failed to read migrations: {e}"))
+        .run(&db)
+        .await
+        .unwrap_or_else(|e| panic!("Failed to run migrations: {e}"));
 
     let app = Router::new()
         .route("/", get(|| async { "Hello world!" }))
         .route("/assets/{id}", get(find).delete(delete).patch(patch))
         .route("/assets", get(list).post(create))
-        .with_state(store);
+        .layer(tower_http::trace::TraceLayer::new_for_http())
+        .with_state(db);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
         .await
         .expect("failed to bind 127.0.0.1:3000");
 
-    println!("listening on http://127.0.0.1:3000");
+    tracing::info!("listening on http://127.0.0.1:3000");
     axum::serve(listener, app).await.expect("server error");
 }
 
 async fn create(
-    State(store): State<SharedStore>,
+    State(db): State<Pool<Postgres>>,
     AppJson(input): AppJson<CreateAssetDto>,
-) -> (StatusCode, Json<GetAssetDto>) {
-    let mut store = store.write().unwrap();
-    store.next_id += 1;
-    let id = store.next_id;
+) -> AppResult<(StatusCode, Json<Asset>)> {
+    let asset = sqlx::query_as::<_, Asset>(
+        "INSERT INTO assets (name, tags) 
+        VALUES ($1, $2) 
+        RETURNING id, name, tags",
+    )
+        .bind(&input.name)
+        .bind(&input.tags)
+        .fetch_one(&db)
+        .await?;
 
-    let asset = Asset::from(input);
-    let dto = GetAssetDto::from_asset(&asset, id);
-    store.assets.insert(id, asset);
-
-    (StatusCode::CREATED, Json(dto))
+    Ok((StatusCode::CREATED, Json(asset)))
 }
 
 async fn list(
-    State(store): State<SharedStore>,
+    State(db): State<Pool<Postgres>>,
     AppQuery(filter): AppQuery<Filter>,
-) -> Json<Vec<GetAssetDto>> {
-    let store = store.read().unwrap();
-    Json(
-        store.assets
-            .iter()
-            .filter(|(_, asset)| if let Some(tag) = &filter.tag {
-                asset.tags.contains(tag)
-            } else {
-                true
-            })
-            .take(filter.limit.unwrap_or(usize::MAX))
-            .map(|(id, asset)| GetAssetDto::from_asset(asset, *id))
-            .collect()
+) -> AppResult<Json<Vec<Asset>>> {
+    if let Some(limit) = filter.limit && limit < 0 {
+        return Err(AppError::Validation(format!("Limit must not be 0; {limit} found")))
+    }
+
+    let assets = sqlx::query_as::<_, Asset>(
+        "SELECT id, name, tags FROM assets
+        WHERE ($1::text IS NULL OR tags @> ARRAY[$1])
+        ORDER BY id
+        LIMIT $2"
     )
+        .bind(&filter.tag)
+        .bind(filter.limit)
+        .fetch_all(&db)
+        .await?;
+
+    Ok(Json(assets))
 }
 
 async fn delete(
-    State(store): State<SharedStore>,
-    AppPath(id): AppPath<u32>,
+    State(db): State<Pool<Postgres>>,
+    AppPath(id): AppPath<i64>,
 ) -> AppResult<StatusCode> {
-    let mut store = store.write().unwrap();
-    store.assets.remove(&id)
-        .ok_or_else(|| AppError::NotFound(format!("asset {id} not found")))?;
+    let result = sqlx::query(
+        "DELETE FROM assets 
+        WHERE id = $1"
+    )
+        .bind(id)
+        .execute(&db)
+        .await?;
 
-    Ok(StatusCode::NO_CONTENT)
+    if result.rows_affected() == 0 {
+        Err(AppError::NotFound(format!("Asset {id} not found")))
+    } else {
+        Ok(StatusCode::NO_CONTENT)
+    }
 }
 
 async fn patch(
-    State(store): State<SharedStore>,
-    AppPath(id): AppPath<u32>,
+    State(db): State<Pool<Postgres>>,
+    AppPath(id): AppPath<i64>,
     AppJson(patch): AppJson<PatchAssetDto>,
-) -> AppResult<Json<GetAssetDto>> {
-    let mut store = store.write().unwrap();
-    let asset = store.assets.get_mut(&id)
-        .ok_or_else(|| AppError::NotFound(format!("asset {id} not found")))?;
+) -> AppResult<Json<Asset>> {
+    let asset = sqlx::query_as::<_, Asset>(
+        "UPDATE assets
+        SET name = COALESCE($2, name),
+            tags = COALESCE($3, tags)
+        WHERE id = $1
+        RETURNING id, name, tags"
+    )
+        .bind(id)
+        .bind(&patch.name)
+        .bind(&patch.tags)
+        .fetch_optional(&db)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Asset {id} not found")))?;
 
-    if let Some(name) = patch.name {
-        asset.name = name;
-    }
-    if let Some(tags) = patch.tags {
-        asset.tags = tags;
-    }
-
-    Ok(Json(GetAssetDto::from_asset(asset, id)))
+    Ok(Json(asset))
 }
 
 async fn find(
-    State(store): State<SharedStore>,
-    AppPath(id): AppPath<u32>,
-) -> AppResult<Json<GetAssetDto>> {
-    let store = store.read().unwrap();
-    let asset = store.assets.get(&id)
-        .ok_or_else(|| AppError::NotFound(format!("asset {id} not found")))?;
+    State(db): State<Pool<Postgres>>,
+    AppPath(id): AppPath<i64>,
+) -> AppResult<Json<Asset>> {
+    let asset = sqlx::query_as::<_, Asset>(
+        "SELECT id, name, tags FROM assets
+        WHERE id = $1"
+    )
+        .bind(id)
+        .fetch_optional(&db)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("Asset {id} not found")))?;
 
-    Ok(Json(GetAssetDto::from_asset(asset, id)))
+    Ok(Json(asset))
 }
