@@ -1,65 +1,11 @@
 @base = http://127.0.0.1:3000
 
-### Hello
-GET {{base}}/
+# Run "Login" and "Login as second user" first:
+# the requests below take tokens from their responses.
 
-### List assets
-GET {{base}}/assets
-
-### List assets filtered
-GET {{base}}/assets?tag=a&limit=2
-
-### Create asset
-POST {{base}}/assets
-Content-Type: application/json
-
-{
-  "name": "Crate",
-  "tags": ["a", "b", "c"]
-}
-
-### Get asset by id
-GET {{base}}/assets/1
-
-### Not found
-GET {{base}}/assets/999
-
-### Bad id
-GET {{base}}/assets/abc
-
-### Invalid body (missing "name")
-POST {{base}}/assets
-Content-Type: application/json
-
-{
-  "title": "Crate"
-}
-
-### Remove asset 1
-DELETE {{base}}/assets/1
-
-### Patch asset 2
-PATCH {{base}}/assets/2
-Content-Type: application/json
-
-{
-  "name": "BOMJI"
-}
-
-### Empty name -> 422 (assets_name_check)
-POST {{base}}/assets
-Content-Type: application/json
-
-{ "name": "", "tags": [] }
-
-### Delete missing -> 404
-DELETE {{base}}/assets/999
-
-### Patch missing -> 404
-PATCH {{base}}/assets/999
-Content-Type: application/json
-
-{ "name": "x" }
+########################################################################
+# Auth
+########################################################################
 
 ### Register
 POST {{base}}/auth/register
@@ -69,6 +15,16 @@ Content-Type: application/json
   "username": "root",
   "password": "Qwerty123456",
   "email": "abc@abc.abc"
+}
+
+### Register second user
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "other",
+  "password": "Qwerty123456",
+  "email": "other@abc.abc"
 }
 
 ### Register same email -> 409
@@ -91,13 +47,23 @@ Content-Type: application/json
   "email": "root3@abc.abc"
 }
 
-### Login (run this first, the requests below use its response)
+### Login
 # @name login
 POST {{base}}/auth/login
 Content-Type: application/json
 
 {
   "username_email": "root",
+  "password": "Qwerty123456"
+}
+
+### Login as second user
+# @name login2
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username_email": "other",
   "password": "Qwerty123456"
 }
 
@@ -129,6 +95,116 @@ GET {{base}}/me
 ### Me with garbage token -> 401
 GET {{base}}/me
 Authorization: Bearer garbage
+
+########################################################################
+# Assets
+########################################################################
+
+### Create asset
+# @name asset
+POST {{base}}/assets
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "name": "Crate",
+  "tags": ["a", "b", "c"]
+}
+
+### Create asset without token -> 401
+POST {{base}}/assets
+Content-Type: application/json
+
+{
+  "name": "Crate",
+  "tags": []
+}
+
+### Create asset with empty name -> 422 (assets_name_check)
+POST {{base}}/assets
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{ "name": "", "tags": [] }
+
+### Create asset with invalid body (missing "name") -> 422
+POST {{base}}/assets
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "title": "Crate"
+}
+
+### List assets (public)
+GET {{base}}/assets
+
+### List assets filtered (public)
+GET {{base}}/assets?tag=a&limit=2
+
+### List assets with negative limit -> 422
+GET {{base}}/assets?limit=-1
+
+### Get asset by id (public)
+GET {{base}}/assets/{{asset.response.body.id}}
+
+### Get missing asset -> 404
+GET {{base}}/assets/999999
+
+### Get asset with bad id -> 400
+GET {{base}}/assets/abc
+
+### Patch own asset
+PATCH {{base}}/assets/{{asset.response.body.id}}
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "name": "BOMJI"
+}
+
+### Patch without token -> 401
+PATCH {{base}}/assets/{{asset.response.body.id}}
+Content-Type: application/json
+
+{
+  "name": "x"
+}
+
+### Patch someone else's asset -> 404
+PATCH {{base}}/assets/{{asset.response.body.id}}
+Content-Type: application/json
+Authorization: Bearer {{login2.response.body.access_token}}
+
+{
+  "name": "x"
+}
+
+### Patch missing asset -> 404
+PATCH {{base}}/assets/999999
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{ "name": "x" }
+
+### Delete someone else's asset -> 404
+DELETE {{base}}/assets/{{asset.response.body.id}}
+Authorization: Bearer {{login2.response.body.access_token}}
+
+### Delete without token -> 401
+DELETE {{base}}/assets/{{asset.response.body.id}}
+
+### Delete own asset -> 204
+DELETE {{base}}/assets/{{asset.response.body.id}}
+Authorization: Bearer {{login.response.body.access_token}}
+
+### Delete missing asset -> 404
+DELETE {{base}}/assets/999999
+Authorization: Bearer {{login.response.body.access_token}}
+
+########################################################################
+# Refresh and logout (run last: logout kills the refresh token)
+########################################################################
 
 ### Refresh
 # @name refresh

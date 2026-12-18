@@ -2,7 +2,8 @@ use axum::{Json, extract::State, http::StatusCode};
 use sqlx::PgPool;
 
 use crate::{
-    app::{AppJson, AppPath, AppQuery},
+    app::{AppJson, AppPath, AppQuery}, 
+    auth::extractor::AuthenticatedUser, 
     error::{AppError, AppResult},
 };
 
@@ -13,9 +14,15 @@ use super::{
 
 pub async fn create(
     State(pool): State<PgPool>,
+    user: AuthenticatedUser,
     AppJson(input): AppJson<CreateAssetDto>,
 ) -> AppResult<(StatusCode, Json<AssetDto>)> {
-    let asset = db::insert_asset(&pool, &input.name, &input.tags).await?;
+    let asset = db::insert_asset(
+        &pool, 
+        user.id,
+        &input.name, 
+        &input.tags
+    ).await?;
 
     Ok((StatusCode::CREATED, Json(asset)))
 }
@@ -35,9 +42,10 @@ pub async fn list(
 
 pub async fn delete(
     State(pool): State<PgPool>,
+    user: AuthenticatedUser,
     AppPath(id): AppPath<i64>,
 ) -> AppResult<StatusCode> {
-    if db::delete_asset(&pool, id).await? {
+    if db::delete_asset(&pool, id, user.id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(AppError::NotFound(format!("Asset {id} not found")))
@@ -46,10 +54,17 @@ pub async fn delete(
 
 pub async fn patch(
     State(pool): State<PgPool>,
+    user: AuthenticatedUser,
     AppPath(id): AppPath<i64>,
     AppJson(patch): AppJson<PatchAssetDto>,
 ) -> AppResult<Json<AssetDto>> {
-    let asset = db::update_asset(&pool, id, patch.name.as_deref(), patch.tags.as_deref())
+    let asset = db::update_asset(
+        &pool, 
+        id,
+        user.id,
+        patch.name.as_deref(), 
+        patch.tags.as_deref(),
+    )
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Asset {id} not found")))?;
 

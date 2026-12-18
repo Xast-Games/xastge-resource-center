@@ -4,15 +4,17 @@ use super::dto::AssetDto;
 
 pub async fn insert_asset(
     executor: impl PgExecutor<'_>,
+    owner_id: i64,
     name: &str,
     tags: &[String],
 ) -> sqlx::Result<AssetDto> {
     sqlx::query_as::<_, AssetDto>(
-        "insert into assets (name, tags)
-        values ($1, $2)
-        returning id, name, tags",
+        "insert into assets (name, owner_id, tags)
+        values ($1, $2, $3)
+        returning id, owner_id, name, tags",
     )
         .bind(name)
+        .bind(owner_id)
         .bind(tags)
         .fetch_one(executor)
         .await
@@ -24,7 +26,7 @@ pub async fn list_assets(
     limit: Option<i64>,
 ) -> sqlx::Result<Vec<AssetDto>> {
     sqlx::query_as::<_, AssetDto>(
-        "select id, name, tags from assets
+        "select id, owner_id, name, tags from assets
         where ($1::text is null or tags @> array[$1])
         order by id
         limit $2"
@@ -40,7 +42,7 @@ pub async fn find_asset(
     id: i64,
 ) -> sqlx::Result<Option<AssetDto>> {
     sqlx::query_as::<_, AssetDto>(
-        "select id, name, tags from assets
+        "select id, owner_id, name, tags from assets
         where id = $1"
     )
         .bind(id)
@@ -51,17 +53,19 @@ pub async fn find_asset(
 pub async fn update_asset(
     executor: impl PgExecutor<'_>,
     id: i64,
+    owner_id: i64,
     name: Option<&str>,
     tags: Option<&[String]>,
 ) -> sqlx::Result<Option<AssetDto>> {
     sqlx::query_as::<_, AssetDto>(
         "update assets
-        set name = coalesce($2, name),
-            tags = coalesce($3, tags)
-        where id = $1
-        returning id, name, tags"
+        set name = coalesce($3, name),
+            tags = coalesce($4, tags)
+        where id = $1 and owner_id = $2
+        returning id, owner_id, name, tags"
     )
         .bind(id)
+        .bind(owner_id)
         .bind(name)
         .bind(tags)
         .fetch_optional(executor)
@@ -71,12 +75,14 @@ pub async fn update_asset(
 pub async fn delete_asset(
     executor: impl PgExecutor<'_>,
     id: i64,
+    owner_id: i64,
 ) -> sqlx::Result<bool> {
     let result = sqlx::query(
         "delete from assets
-        where id = $1"
+        where id = $1 and owner_id = $2"
     )
         .bind(id)
+        .bind(owner_id)
         .execute(executor)
         .await?;
 
