@@ -1,10 +1,15 @@
 use axum::{Json, extract::rejection::{JsonRejection, PathRejection, QueryRejection}, http::StatusCode, response::{IntoResponse, Response}};
+use const_format::formatcp;
 use serde_json::json;
 
+use crate::auth::{USERNAME_MIN_LEN, USERNAME_MAX_LEN, PASSWORD_MAX_LEN, PASSWORD_MIN_LEN};
+
 pub enum AppError {
+    Unauthorized(String),               // 401
+    Forbidden(String),                  // 403
     NotFound(String),                   // 404
-    Validation(String),                 // 422
     Conflict(String),                   // 409
+    Validation(String),                 // 422
     Rejection(StatusCode, String),  
     ServiceUnavailable(anyhow::Error),  // 503, try again later
     Internal(anyhow::Error),            // 500, internal server error
@@ -13,6 +18,11 @@ pub enum AppError {
 impl AppError {
     pub const INTERNAL_SERVER_ERROR_MSG: &'static str = "Internal server error";
     pub const SERVICE_UNAVAILABLE_MSG: &'static str = "Try again later";
+    pub const INVALID_TOKEN_MSG: &'static str = "Token expired or invalid";
+    pub const INVALID_USERNAME_MSG: &'static str = formatcp!("Username must not contain @ and must be between {USERNAME_MIN_LEN} and {USERNAME_MAX_LEN}");
+    pub const INVALID_EMAIL_MSG: &'static str = "Email is invalid";
+    pub const INVALID_PASSWORD_MSG: &'static str = formatcp!("Password must contain A-Z, a-z, 0-9 and be between {PASSWORD_MIN_LEN} and {PASSWORD_MAX_LEN}");
+    pub const INVALID_CREDENTIALS_MSG: &'static str = "Invalid username, email or password";
 }
 
 impl From<JsonRejection> for AppError {
@@ -30,6 +40,12 @@ impl From<PathRejection> for AppError {
 impl From<QueryRejection> for AppError {
     fn from(r: QueryRejection) -> Self {
         AppError::Rejection(r.status(), r.body_text())
+    }
+}
+
+impl From<anyhow::Error> for AppError {
+    fn from(e: anyhow::Error) -> Self {
+        AppError::Internal(e)
     }
 }
 
@@ -76,6 +92,12 @@ impl IntoResponse for AppError {
             AppError::Validation(msg) => 
                 (StatusCode::UNPROCESSABLE_ENTITY, "validation", msg),
             
+            AppError::Forbidden(msg) =>
+                (StatusCode::FORBIDDEN, "forbidden", msg),
+
+            AppError::Unauthorized(msg) =>
+                (StatusCode::UNAUTHORIZED, "unauthorized", msg),
+
             AppError::Rejection(status, msg) => 
                 (status, "bad_request", msg),
             

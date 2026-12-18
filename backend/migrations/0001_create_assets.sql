@@ -1,8 +1,8 @@
-CREATE TABLE assets (
-    id          BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name        TEXT        NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
-    tags        TEXT[]      NOT NULL DEFAULT '{}',
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+create table assets (
+    id          bigint      generated always as identity primary key,
+    name        text        not null check (length(name) between 1 and 100),
+    tags        text[]      not null default '{}',
+    created_at  timestamptz not null default now()
 );
 
-CREATE INDEX assets_tags_idx ON assets USING GIN (tags);
+create index assets_tags_idx on assets using gin (tags);

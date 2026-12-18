@@ -60,3 +60,26 @@ PATCH {{base}}/assets/999
 Content-Type: application/json
 
 { "name": "x" }
+
+### Me
+GET {{base}}/me
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjYsImV4cCI6MTc5NzU2MjY2Nn0.m7gYdte_-49kUPjJiEWYFlt1f2JPrwgtebQgftb3b04
+
+### Register
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ 
+  "username": "root",
+  "password": "Qwerty123456",
+  "email": "abc@abc.abc" 
+}
+
+### Login
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username_email": "root",
+  "password": "Qwerty123456"
+}

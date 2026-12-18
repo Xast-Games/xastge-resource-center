@@ -1,12 +1,13 @@
 
+use std::sync::Arc;
+
 use axum::{
-    Json,
-    extract::{
-        FromRequest, FromRequestParts, Path, Query, Request,
-    },
-    http::request::Parts,
+    Json, extract::{
+        FromRef, FromRequest, FromRequestParts, Path, Query, Request,
+    }, http::request::Parts,
 };
 use serde::de::DeserializeOwned;
+use sqlx::PgPool;
 
 use crate::error::AppError;
 
@@ -40,5 +41,17 @@ impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for AppQuer
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let Query(value) = Query::<T>::from_request_parts(parts, state).await?;
         Ok(AppQuery(value))
+    }
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: PgPool,
+    pub jwt_secret: Arc<[u8]>,
+}
+
+impl FromRef<AppState> for PgPool {
+    fn from_ref(state: &AppState) -> Self {
+        state.db.clone()
     }
 }
