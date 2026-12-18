@@ -5,7 +5,12 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Sha256, Digest};
 
-use crate::token::TokenError::{BadSignature, Expired, Malformed};
+use crate::error::AppResult;
+
+use self::TokenError::{BadSignature, Expired, Malformed};
+use super::{db, dto::TokensDto};
+
+pub const ACCESS_TTL_SECS: i64 = 15 * 60; // 15 mins
 
 pub fn unix_now() -> i64 {
     SystemTime::now()
@@ -84,4 +89,28 @@ pub fn new_refresh_token() -> anyhow::Result<(String, Vec<u8>)> {
 
 pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
+}
+
+/// Stores a new refresh token and signs an access token for `user_id`.
+/// Pass the pool, or `&mut *tx` to run inside a transaction.
+pub async fn issue_tokens(
+    executor: impl sqlx::PgExecutor<'_>,
+    user_id: i64,
+    secret: &[u8],
+) -> AppResult<TokensDto> {
+    let (refresh_token, refresh_hash) = new_refresh_token()?;
+
+    db::insert_refresh_token(executor, &refresh_hash, user_id).await?;
+
+    let claims = Claims {
+        sub: user_id,
+        exp: unix_now() + ACCESS_TTL_SECS,
+    };
+    let access_token = new_access_token(&claims, secret);
+
+    Ok(TokensDto {
+        access_token,
+        refresh_token,
+        expires_in: ACCESS_TTL_SECS,
+    })
 }

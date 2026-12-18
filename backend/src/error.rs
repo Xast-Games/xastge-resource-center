@@ -2,7 +2,7 @@ use axum::{Json, extract::rejection::{JsonRejection, PathRejection, QueryRejecti
 use const_format::formatcp;
 use serde_json::json;
 
-use crate::auth::{USERNAME_MIN_LEN, USERNAME_MAX_LEN, PASSWORD_MAX_LEN, PASSWORD_MIN_LEN};
+use crate::auth::validation::{USERNAME_MIN_LEN, USERNAME_MAX_LEN, PASSWORD_MAX_LEN, PASSWORD_MIN_LEN};
 
 pub enum AppError {
     Unauthorized(String),               // 401
