@@ -1,5 +1,3 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use argon2::{
     Argon2, password_hash::{Error::PasswordInvalid, PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
@@ -83,7 +81,7 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
     }
 }
 
-pub const ACCESS_TTL_SECS: i64 = 20; // 15 mins
+pub const ACCESS_TTL_SECS: i64 = 15 * 60; // 15 mins
 
 pub async fn hash_password(password: String) -> anyhow::Result<String> {
     let hashed = tokio::task::spawn_blocking(move || {

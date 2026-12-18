@@ -61,21 +61,38 @@ Content-Type: application/json
 
 { "name": "x" }
 
-### Me
-GET {{base}}/me
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjYsImV4cCI6MTc5NzU2MjY2Nn0.m7gYdte_-49kUPjJiEWYFlt1f2JPrwgtebQgftb3b04
-
 ### Register
 POST {{base}}/auth/register
 Content-Type: application/json
 
-{ 
+{
   "username": "root",
   "password": "Qwerty123456",
-  "email": "abc@abc.abc" 
+  "email": "abc@abc.abc"
 }
 
-### Login
+### Register same email -> 409
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "root2",
+  "password": "Qwerty123456",
+  "email": "ABC@abc.abc"
+}
+
+### Register bad password -> 422
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "username": "root3",
+  "password": "short",
+  "email": "root3@abc.abc"
+}
+
+### Login (run this first, the requests below use its response)
+# @name login
 POST {{base}}/auth/login
 Content-Type: application/json
 
@@ -83,3 +100,61 @@ Content-Type: application/json
   "username_email": "root",
   "password": "Qwerty123456"
 }
+
+### Login by email
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username_email": "ABC@abc.abc",
+  "password": "Qwerty123456"
+}
+
+### Login wrong password -> 401
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "username_email": "root",
+  "password": "Wrong123456"
+}
+
+### Me
+GET {{base}}/me
+Authorization: Bearer {{login.response.body.access_token}}
+
+### Me without token -> 401
+GET {{base}}/me
+
+### Me with garbage token -> 401
+GET {{base}}/me
+Authorization: Bearer garbage
+
+### Refresh
+# @name refresh
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{login.response.body.refresh_token}}" }
+
+### Refresh with the login token again -> 401 (rotated)
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{login.response.body.refresh_token}}" }
+
+### Me with refreshed access token
+GET {{base}}/me
+Authorization: Bearer {{refresh.response.body.access_token}}
+
+### Logout
+POST {{base}}/auth/logout
+Content-Type: application/json
+
+{ "refresh_token": "{{refresh.response.body.refresh_token}}" }
+
+### Refresh after logout -> 401
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{refresh.response.body.refresh_token}}" }

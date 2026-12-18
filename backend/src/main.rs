@@ -1,6 +1,4 @@
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use axum::{
     Json, Router, extract::State, http::StatusCode, response::Html, routing::{get, post},
 };
@@ -17,7 +15,7 @@ use tracing_subscriber::{
 };
 
 use crate::{
-    app::{AppJson, AppPath, AppQuery, AppState}, auth::{ACCESS_TTL_SECS, AuthenticatedUser, hash_password, validate_email, validate_password, validate_username, verify_password}, error::{AppError, AppResult}, token::{Claims, new_access_token, new_refresh_token, unix_now},
+    app::{AppJson, AppPath, AppQuery, AppState}, auth::{ACCESS_TTL_SECS, AuthenticatedUser, hash_password, validate_email, validate_password, validate_username, verify_password}, error::{AppError, AppResult}, token::{Claims, hash_token, new_access_token, new_refresh_token, unix_now},
 };
 
 mod app;
@@ -99,6 +97,8 @@ async fn main() {
         .route("/me", get(me))
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
+        .route("/auth/refresh", post(refresh))
+        .route("/auth/logout", post(logout))
         // Layers
         .layer(tower_http::trace::TraceLayer::new_for_http())
         // State
@@ -152,6 +152,58 @@ pub struct TokensDto {
     pub expires_in: i64,
 }
 
+#[derive(Deserialize, Serialize)]
+struct RefreshDto {
+    pub refresh_token: String,
+}
+
+// TODO: add logout from all devices - delete all refresh tokens
+// where user_id = AuthenticatedUser.id
+async fn logout(
+    State(state): State<AppState>,
+    AppJson(body): AppJson<RefreshDto>,
+) -> AppResult<StatusCode> {
+    sqlx::query(
+        "delete from refresh_tokens
+        where token_hash = $1"
+    )
+        .bind(hash_token(&body.refresh_token))
+        .execute(&state.db)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn refresh(
+    State(state): State<AppState>,
+    AppJson(body): AppJson<RefreshDto>,
+) -> AppResult<Json<TokensDto>> {
+    // Begin transaction
+    let mut tx = state.db.begin().await?;
+
+    let user_id = sqlx::query_scalar::<_, i64>(
+        "delete from refresh_tokens
+        where token_hash = $1 and expires_at > now()
+        returning user_id"
+    )
+        .bind(hash_token(&body.refresh_token))
+        .fetch_optional(&mut *tx)
+        .await?;
+
+    if let Some(id) = user_id {
+        let tokens = issue_tokens(
+            &mut *tx, 
+            id, 
+            &state.jwt_secret
+        ).await?;
+        tx.commit().await?;
+
+        Ok(Json(tokens))
+    } else {
+        Err(AppError::Unauthorized(AppError::INVALID_TOKEN_MSG.into()))
+    }
+}
+
 async fn register(
     State(db): State<PgPool>,
     AppJson(body): AppJson<RegisterDto>,
@@ -190,7 +242,7 @@ async fn register(
 
 async fn login(
     State(state): State<AppState>,
-    Json(body): Json<LoginDto>,
+    AppJson(body): AppJson<LoginDto>,
 ) -> AppResult<Json<TokensDto>> {
     let (id, stored_hash) = sqlx::query_as::<_, (i64, String)>(
         "select id, pswd_hash from users
@@ -202,7 +254,7 @@ async fn login(
         .await?
         .ok_or_else(|| AppError::Unauthorized(AppError::INVALID_CREDENTIALS_MSG.into()))?;
 
-    if !verify_password(body.password.clone(), stored_hash).await?
+    if !verify_password(body.password, stored_hash).await?
     {
         return Err(AppError::Unauthorized(AppError::INVALID_CREDENTIALS_MSG.into()));
     }
@@ -213,14 +265,14 @@ async fn login(
         &state.jwt_secret,
     ).await?;
     
-    Ok(tokens)
+    Ok(Json(tokens))
 }
 
 pub async fn issue_tokens(
     executor: impl sqlx::PgExecutor<'_>,
     user_id: i64,
     secret: &[u8],
-) -> AppResult<Json<TokensDto>> {
+) -> AppResult<TokensDto> {
     let (refresh_token, refresh_hash) = new_refresh_token()?;
 
     sqlx::query(
@@ -238,11 +290,11 @@ pub async fn issue_tokens(
     };
     let access_token = new_access_token(&claims, secret);
 
-    Ok(Json(TokensDto { 
+    Ok(TokensDto { 
         access_token, 
         refresh_token, 
         expires_in: ACCESS_TTL_SECS,
-    }))
+    })
 }
 
 async fn me(
@@ -254,8 +306,9 @@ async fn me(
         where id = $1"
     )
         .bind(user.id)
-        .fetch_one(&db)
-        .await?;
+        .fetch_optional(&db)
+        .await?
+        .ok_or_else(|| AppError::Unauthorized(AppError::INVALID_TOKEN_MSG.into()))?;
 
     Ok(Json(user))
 }
